@@ -17,17 +17,15 @@
     python submit_report.py --rt-seq 14428381 --file ~/school/.../week3_summary.docx \
         --text "3주차 요약서를 제출합니다." --user-approved   # 사용자가 제출을 지시했을 때만 [--dry-run]
 """
-import argparse, re, sys
+import argparse, html, re, sys, zipfile
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
-
-import collect, config
 
 VIEW = "http://ecampus.konkuk.ac.kr/ilos/st/course/report_view_form.acl?RT_SEQ={seq}&SCH_KEY=&SCH_VALUE=&display=1&start=1"
 
 
 def _login(page):
+    import collect, config
     uid, pw = collect.keychain_creds()
     if not uid:
         sys.exit("키체인 미등록 — ./ec login 으로 등록하세요.")
@@ -58,6 +56,55 @@ def _course_frame(page):
     return page.main_frame
 
 
+def docx_paragraphs(path: Path) -> list:
+    """docx 본문 문단(표 칸 포함)을 순서대로. 병합 칸이 되풀이돼도 한 번만 낸다."""
+    with zipfile.ZipFile(path) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+    out, seen = [], set()
+    for chunk in re.findall(r"<w:p[ >].*?</w:p>", xml, flags=re.S):
+        t = html.unescape("".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", chunk))).strip()
+        if t and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
+REUSE_MIN = 40   # 이보다 짧은 줄(제출자 칸·학과·Keyword 머리)은 주차마다 같아도 된다
+
+
+def check_body(files: list) -> int:
+    """제출 전 본문 확인(1206). 본문을 찍고, 같은 폴더의 다른 docx 와 글자까지 같은 긴 문단이 있으면 멈춘다.
+
+    1206 15주차 요약서가 14주차 파일을 양식으로 열어 채우면서 끝 문단 둘(그릴링·HPS)을 남긴 채
+    제출됐다. 제출한 쪽은 본문을 읽지 않았다. 지난 주차 문단이 그대로 들어간 요약서는 내지 않는다.
+    """
+    bad = []
+    for f in files:
+        if f.suffix.lower() != ".docx":
+            continue
+        paras = docx_paragraphs(f)
+        print(f"── 본문 확인: {f.name} ({sum(map(len, paras))}자, 문단 {len(paras)}개)")
+        for t in paras:
+            print("   " + t)
+        mine = {t for t in paras if len(t) >= REUSE_MIN}
+        for other in sorted(f.parent.glob("*.docx")):
+            # 같은 주차의 초안(week11_summary_v1.docx 등)은 같은 글이 겹치는 게 정상이다
+            if other.resolve() == f.resolve() or other.name.startswith("~$") or other.stem.startswith(f.stem):
+                continue
+            try:
+                same = mine & set(docx_paragraphs(other))
+            except (zipfile.BadZipFile, KeyError):
+                continue
+            for t in same:
+                bad.append((f.name, other.name, t))
+    if bad:
+        print("✗ 다른 파일과 글자까지 같은 문단이 있습니다. 지난 주차 내용이 남은 채로 내지 않습니다:")
+        for mine_name, other_name, t in bad:
+            print(f"   {mine_name} ← {other_name}: {t[:120]}")
+        return 4
+    return 0
+
+
 def submit(rt_seq: str, files: list, text: str, dry_run: bool,
            course: str = "") -> int:
     for file_path in files:
@@ -69,6 +116,12 @@ def submit(rt_seq: str, files: list, text: str, dry_run: bool,
                      "교내 방화벽이 한글 파일명 업로드를 차단합니다.")
     if len({f.name for f in files}) != len(files):
         sys.exit("같은 이름의 파일이 둘 이상입니다 — 제출 확인을 파일명으로 하므로 이름을 다르게 하세요.")
+    rc = check_body(files)
+    if rc:
+        return rc
+
+    from playwright.sync_api import sync_playwright
+    import collect
 
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
@@ -149,6 +202,10 @@ def submit(rt_seq: str, files: list, text: str, dry_run: bool,
 
 
 def main():
+    try:
+        import config
+    except Exception:
+        config = None
     ap = argparse.ArgumentParser()
     ap.add_argument("--rt-seq", required=True, help="과제 RT_SEQ (과제 목록 링크에 있음)")
     ap.add_argument("--file", required=True, type=Path, nargs="+",

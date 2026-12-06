@@ -43,9 +43,11 @@ description: "컴퓨터공학세미나 새 주차 강의가 올라오면 영상�
 - 양식: `output\컴퓨터공학세미나\공지사항\posts\*Pass 조건*\files\컴퓨터공학세미나_요약서_2026.docx`
 - 문체·분량·구성: `output\컴퓨터공학세미나\과제\posts\*\files\*.docx`(지난 주차 제출본). 없으면 C:\Users\rlfjr\school\cs-seminar\ 의 지난 weekN_summary.docx 를 본다.
 
-PDF 는 Read 도구로 읽는다. 양식 docx 를 python-docx(.venv 에 설치돼 있다)로 열어 채운다. 표에 컴퓨터공학부 / 202111373 / 정일혁 을 넣고, 본문은 소제목 2개와 문단들, 끝에 Keyword 줄. A4 1~2장. PDF 에 실제로 있는 내용만 쓴다.
+PDF 는 Read 도구로 읽는다. 위 공지사항의 빈 양식 docx 를 python-docx(.venv 에 설치돼 있다)로 열어 채운다. **지난 주차 weekN_summary.docx 를 열어 고쳐 쓰지 않는다** — 1206 15주차가 14주차 파일에서 시작해 끝 문단 둘(그릴링·HPS)이 남은 채 제출됐고, 10주차(10/31 제출)에도 7주차 문단 6개가 들어가 있었다. 지난 제출본은 문체·분량을 읽는 데만 쓴다. 표에 컴퓨터공학부 / 202111373 / 정일혁 을 넣고, 본문은 소제목 2개와 문단들, 끝에 Keyword 줄. A4 1~2장. PDF 에 실제로 있는 내용만 쓴다.
 
 `C:\Users\rlfjr\school\cs-seminar\week<N>_summary.docx` 로 저장한다(폴더가 없으면 만든다). 파일명은 영문·숫자만 쓴다. 교내 방화벽이 한글 파일명 업로드를 막는다.
+
+저장한 뒤 `.venv\Scripts\python -c "import submit_report as s; from pathlib import Path; raise SystemExit(s.check_body([Path(r'C:\Users\rlfjr\school\cs-seminar\week<N>_summary.docx')]))"` 로 본문을 찍어 끝까지 읽고, 이 주차 강의 내용만 있는지 본다. 종료 코드 4(다른 주차 파일과 같은 문단)면 그 문단을 지우거나 다시 써서 0 이 될 때까지 고친다. 0 이 아니면 4단계로 가지 않는다. submit_report.py 도 제출 전에 같은 검사로 멈춘다.
 
 ## 4. 저장 (제출하지 않는다)
 - 요약서를 eCampus 에 내지 않는다. submit_report.py 를 부르지 않는다.
