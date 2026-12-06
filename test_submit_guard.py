@@ -51,6 +51,16 @@ class T(unittest.TestCase):
         r = run("--rt-seq", "1", "--file", str(d / "week11_summary.docx"), "--dry-run")
         self.assertNotEqual(r.returncode, 4, r.stdout + r.stderr)
 
+    def test_parse_status_reads_late_deadline(self):
+        sys.path.insert(0, str(HERE))
+        import submit_report as s
+        body = ("제목\t10주차\n마감일\t2026.11.12 오후 11:59\n배점\t비공개\n"
+                "지각제출\t허용 ( 마감일 : 2026.11.13 오후 11:59 )\n제출일시\t2026.10.31 오후 8:27:46\n")
+        st = s.parse_status(body)
+        self.assertEqual(st["마감"], "2026.11.12 오후 11:59")
+        self.assertEqual(st["지각 마감"], "2026.11.13 오후 11:59")
+        self.assertEqual(st["제출일시"], "2026.10.31 오후 8:27:46")
+
     def test_body_is_printed_before_login(self):
         # 제출하는 쪽이 본문을 읽고 내도록, 로그인 전에 본문을 찍는다
         d = Path(tempfile.mkdtemp())
