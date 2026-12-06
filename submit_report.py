@@ -105,6 +105,52 @@ def check_body(files: list) -> int:
     return 0
 
 
+def parse_status(body: str) -> dict:
+    """과제 화면 글에서 마감·지각 마감·제출 일시를 꺼낸다. 없으면 None."""
+    def g(pat):
+        m = re.search(pat, body)
+        return m.group(1).strip() if m else None
+    late = g(r"지각제출\s*(.+)")
+    return {
+        "마감": g(r"마감일\s*(\d{4}\.\d{2}\.\d{2}[^\n]*)"),
+        "지각제출": late,
+        "지각 마감": g(r"지각제출[^\n]*마감일\s*:\s*([^)\n]+)"),
+        "제출일시": g(r"제출일시\s*([^\n]+)"),
+    }
+
+
+def status(rt_seq: str, course: str = "") -> int:
+    """과제 하나의 마감·지각 마감·제출 일시·수정 가능 여부를 찍는다(1206).
+
+    1206: 10주차 재제출을 두고 화면을 안 열고 「지각 제출로 잡힐 수 있다」고 짐작해 사용자에게
+    결정을 넘겼다. 실제로는 지각 마감(11/13)이 지났고 수정 버튼도 없었다. 재제출·수정을 말하기 전에 이것을 본다.
+    """
+    from playwright.sync_api import sync_playwright
+    import collect
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(user_data_dir=".auth-submit", headless=True)
+        collect.force_korean(ctx)
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        _login(page)
+        if course and not collect.enter_course(page, course):
+            ctx.close()
+            sys.exit(f"과목 진입 실패: {course}")
+        page.goto(VIEW.format(seq=rt_seq), wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(2500)
+        fr = _course_frame(page)
+        body = fr.locator("body").inner_text(timeout=8000)
+        can_edit = fr.locator("#uptBtn").count() > 0
+        ctx.close()
+    st = parse_status(body)
+    for k, v in st.items():
+        print(f"{k}: {v or '-'}")
+    if st["제출일시"]:
+        print("수정 가능: " + ("예(화면에 수정 버튼 있음)" if can_edit else "아니요(수정 버튼 없음 — 바꿀 수 없다)"))
+    else:
+        print("제출: 아직 안 함")
+    return 0
+
+
 def submit(rt_seq: str, files: list, text: str, dry_run: bool,
            course: str = "") -> int:
     for file_path in files:
@@ -208,7 +254,9 @@ def main():
         config = None
     ap = argparse.ArgumentParser()
     ap.add_argument("--rt-seq", required=True, help="과제 RT_SEQ (과제 목록 링크에 있음)")
-    ap.add_argument("--file", required=True, type=Path, nargs="+",
+    ap.add_argument("--status", action="store_true",
+                    help="제출하지 않고 마감·지각 마감·제출 일시·수정 가능 여부만 찍는다")
+    ap.add_argument("--file", type=Path, nargs="+",
                     help="첨부 파일(여러 개면 공백으로 나열)")
     ap.add_argument("--text", default="요약서를 제출합니다.")
     ap.add_argument("--dry-run", action="store_true",
@@ -218,6 +266,10 @@ def main():
     ap.add_argument("--user-approved", action="store_true",
                     help="사용자가 대화에서 이 과제 제출을 명시적으로 지시했을 때만 붙인다. 루틴·자동 실행은 붙이지 않는다")
     a = ap.parse_args()
+    if a.status:
+        sys.exit(status(a.rt_seq, a.course))
+    if not a.file:
+        ap.error("--file 이 필요합니다(--status 가 아니면)")
     if not a.dry_run and not a.user_approved:
         sys.stderr.write("제출 거부: 과제 제출은 사용자가 그 주차 제출을 명시적으로 지시했을 때만 한다(1116). "
                          "지시가 있으면 --user-approved 를 붙여 다시 실행한다. 루틴·자동 실행은 저장까지만 한다.\n")
